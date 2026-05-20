@@ -27,6 +27,8 @@ import type {
   PatientCaseWithAnalysis,
   SendMessageBody,
   SendMessageResponse,
+  SendImageMessageBody,
+  SendImageMessageResponse,
   TranscribeAudioBody,
   TranscriptionResult,
   UpdateCaseBody,
@@ -1366,4 +1368,87 @@ export const useTranscribeAudio = <
   TContext
 > => {
   return useMutation(getTranscribeAudioMutationOptions(options));
+};
+
+/**
+ * @summary Send an image message and get AI analysis
+ */
+export const getSendChatImageMessageUrl = (id: number) => {
+  return `/api/chat/sessions/${id}/messages/image`;
+};
+
+export const sendChatImageMessage = async (
+  id: number,
+  sendImageMessageBody: SendImageMessageBody,
+  options?: RequestInit,
+): Promise<SendImageMessageResponse> => {
+  return customFetch<SendImageMessageResponse>(getSendChatImageMessageUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(sendImageMessageBody),
+  });
+};
+
+export const getSendChatImageMessageMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sendChatImageMessage>>,
+    TError,
+    { id: number; data: BodyType<SendImageMessageBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof sendChatImageMessage>>,
+  TError,
+  { id: number; data: BodyType<SendImageMessageBody> },
+  TContext
+> => {
+  const mutationKey = ["sendChatImageMessage"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof sendChatImageMessage>>,
+    { id: number; data: BodyType<SendImageMessageBody> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+    return sendChatImageMessage(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SendChatImageMessageMutationResult = NonNullable<
+  Awaited<ReturnType<typeof sendChatImageMessage>>
+>;
+export type SendChatImageMessageMutationBody = BodyType<SendImageMessageBody>;
+export type SendChatImageMessageMutationError = ErrorType<unknown>;
+
+export const useSendChatImageMessage = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sendChatImageMessage>>,
+    TError,
+    { id: number; data: BodyType<SendImageMessageBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof sendChatImageMessage>>,
+  TError,
+  { id: number; data: BodyType<SendImageMessageBody> },
+  TContext
+> => {
+  return useMutation(getSendChatImageMessageMutationOptions(options));
 };

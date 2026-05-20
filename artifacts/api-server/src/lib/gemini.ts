@@ -25,3 +25,41 @@ export async function generateText(systemPrompt: string, userMessages: Array<{ r
   const result = await chat.sendMessage(lastMessage);
   return result.response.text();
 }
+
+/**
+ * Analyze a medical image using Gemini Vision.
+ * Returns a detailed clinical description to be passed to all AI models.
+ */
+export async function analyzeImageWithVision(
+  imageBase64: string,
+  mimeType: string,
+  userText?: string
+): Promise<string> {
+  const genAI = getClient();
+  const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash" });
+
+  const prompt = `أنت خبير طبي متخصص في تحليل الصور الطبية والسريرية.
+
+قم بتحليل هذه الصورة الطبية بدقة عالية وأعطني وصفاً سريرياً تفصيلياً يشمل:
+1. نوع الصورة (أشعة سينية، MRI، CT، صورة جلدية، إلخ)
+2. المنطقة التشريحية الظاهرة
+3. أي ملاحظات أو شذوذات واضحة
+4. الخصائص الكمية إن وجدت (الحجم، الكثافة، الشكل)
+5. التشخيصات المحتملة بناءً على الصورة
+
+${userText ? `ملاحظة الطبيب: ${userText}` : ""}
+
+أجب بالعربية وبأسلوب طبي دقيق. هذا الوصف سيُستخدم لاحقاً من قِبل نماذج AI أخرى لتحليل الحالة.`;
+
+  const result = await model.generateContent([
+    {
+      inlineData: {
+        data: imageBase64,
+        mimeType: mimeType,
+      },
+    },
+    { text: prompt },
+  ]);
+
+  return result.response.text();
+}

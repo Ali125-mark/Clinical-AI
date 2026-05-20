@@ -2,6 +2,7 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { chatSessionsTable, chatMessagesTable } from "@workspace/db";
 import { generateParallel } from "../../lib/parallel-ai";
+import { analyzeImageWithVision } from "../../lib/gemini";
 import { anonymizeChatHistory } from "../../lib/privacy";
 import OpenAI, { toFile } from "openai";
 
@@ -194,6 +195,105 @@ router.post("/chat/sessions/:id/messages", async (req, res) => {
   } catch (err) {
     req.log.error({ err }, "Failed to send message");
     res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// POST /chat/sessions/:id/messages/image - upload image, analyze with Gemini Vision, then parallel AI
+router.post("/chat/sessions/:id/messages/image", async (req, res) => {
+  try {
+    const sessionId = parseInt(req.params.id);
+    const { imageBase64, mimeType, content } = req.body;
+
+    if (!imageBase64) {
+      res.status(400).json({ error: "imageBase64 is required" });
+      return;
+    }
+
+    // Step 1: Use Gemini Vision to extract clinical description from image
+    req.log.info("Analyzing image with Gemini Vision...");
+    const imageDescription = await analyzeImageWithVision(
+      imageBase64,
+      mimeType ?? "image/jpeg",
+      content?.trim()
+    );
+
+    // Step 2: Build user-facing message content
+    const userContent = content?.trim()
+      ? `[صورة طبية] ${content.trim()}`
+      : "[صورة طبية] تم رفع صورة للتحليل";
+
+    // Step 3: Save user message with imageBase64 in analysisData for display
+    const [userMsg] = await db
+      .insert(chatMessagesTable)
+      .values({
+        sessionId,
+        role: "user",
+        content: userContent,
+        analysisData: { type: "image", imageBase64, mimeType: mimeType ?? "image/jpeg", userText: content?.trim() ?? null },
+      })
+      .returning();
+
+    // Update session title if first message
+    const messageCount = await db
+      .select()
+      .from(chatMessagesTable)
+      .where(eq(chatMessagesTable.sessionId, sessionId));
+
+    if (messageCount.length <= 1) {
+      await db
+        .update(chatSessionsTable)
+        .set({ title: userContent.slice(0, 50), updatedAt: new Date() })
+        .where(eq(chatSessionsTable.id, sessionId));
+    } else {
+      await db
+        .update(chatSessionsTable)
+        .set({ updatedAt: new Date() })
+        .where(eq(chatSessionsTable.id, sessionId));
+    }
+
+    // Step 4: Build conversation history, replace last user message with image description
+    const allMessages = await db
+      .select()
+      .from(chatMessagesTable)
+      .where(eq(chatMessagesTable.sessionId, sessionId))
+      .orderBy(asc(chatMessagesTable.createdAt));
+
+    const rawHistory = allMessages.map((m) => ({
+      role: m.role as "user" | "assistant",
+      content: m.id === userMsg.id
+        ? `تحليل صورة طبية:\n\n${imageDescription}`
+        : m.content,
+    }));
+
+    const history = anonymizeChatHistory(rawHistory);
+
+    // Step 5: Send image description to all 3 models in parallel
+    req.log.info("Sending image description to parallel AI models...");
+    const { merged, source } = await generateParallel(SYSTEM_PROMPT, history);
+    req.log.info({ source }, "Parallel image AI completed");
+
+    let analysisData: Record<string, unknown> | null = null;
+    let displayText = "";
+
+    try {
+      const cleaned = merged.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
+      analysisData = JSON.parse(cleaned);
+      displayText = (analysisData?.text as string) ?? merged;
+    } catch {
+      displayText = merged;
+      analysisData = null;
+    }
+
+    // Save AI message
+    const [aiMsg] = await db
+      .insert(chatMessagesTable)
+      .values({ sessionId, role: "assistant", content: displayText, analysisData })
+      .returning();
+
+    res.json({ userMessage: userMsg, aiMessage: aiMsg, imageDescription });
+  } catch (err) {
+    req.log.error({ err }, "Failed to analyze image");
+    res.status(500).json({ error: "فشل تحليل الصورة" });
   }
 });
 

@@ -62775,6 +62775,32 @@ async function generateText(systemPrompt, userMessages) {
   const result = await chat.sendMessage(lastMessage);
   return result.response.text();
 }
+async function analyzeImageWithVision(imageBase64, mimeType, userText) {
+  const genAI = getClient();
+  const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash" });
+  const prompt = `\u0623\u0646\u062A \u062E\u0628\u064A\u0631 \u0637\u0628\u064A \u0645\u062A\u062E\u0635\u0635 \u0641\u064A \u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0635\u0648\u0631 \u0627\u0644\u0637\u0628\u064A\u0629 \u0648\u0627\u0644\u0633\u0631\u064A\u0631\u064A\u0629.
+
+\u0642\u0645 \u0628\u062A\u062D\u0644\u064A\u0644 \u0647\u0630\u0647 \u0627\u0644\u0635\u0648\u0631\u0629 \u0627\u0644\u0637\u0628\u064A\u0629 \u0628\u062F\u0642\u0629 \u0639\u0627\u0644\u064A\u0629 \u0648\u0623\u0639\u0637\u0646\u064A \u0648\u0635\u0641\u0627\u064B \u0633\u0631\u064A\u0631\u064A\u0627\u064B \u062A\u0641\u0635\u064A\u0644\u064A\u0627\u064B \u064A\u0634\u0645\u0644:
+1. \u0646\u0648\u0639 \u0627\u0644\u0635\u0648\u0631\u0629 (\u0623\u0634\u0639\u0629 \u0633\u064A\u0646\u064A\u0629\u060C MRI\u060C CT\u060C \u0635\u0648\u0631\u0629 \u062C\u0644\u062F\u064A\u0629\u060C \u0625\u0644\u062E)
+2. \u0627\u0644\u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u062A\u0634\u0631\u064A\u062D\u064A\u0629 \u0627\u0644\u0638\u0627\u0647\u0631\u0629
+3. \u0623\u064A \u0645\u0644\u0627\u062D\u0638\u0627\u062A \u0623\u0648 \u0634\u0630\u0648\u0630\u0627\u062A \u0648\u0627\u0636\u062D\u0629
+4. \u0627\u0644\u062E\u0635\u0627\u0626\u0635 \u0627\u0644\u0643\u0645\u064A\u0629 \u0625\u0646 \u0648\u062C\u062F\u062A (\u0627\u0644\u062D\u062C\u0645\u060C \u0627\u0644\u0643\u062B\u0627\u0641\u0629\u060C \u0627\u0644\u0634\u0643\u0644)
+5. \u0627\u0644\u062A\u0634\u062E\u064A\u0635\u0627\u062A \u0627\u0644\u0645\u062D\u062A\u0645\u0644\u0629 \u0628\u0646\u0627\u0621\u064B \u0639\u0644\u0649 \u0627\u0644\u0635\u0648\u0631\u0629
+
+${userText ? `\u0645\u0644\u0627\u062D\u0638\u0629 \u0627\u0644\u0637\u0628\u064A\u0628: ${userText}` : ""}
+
+\u0623\u062C\u0628 \u0628\u0627\u0644\u0639\u0631\u0628\u064A\u0629 \u0648\u0628\u0623\u0633\u0644\u0648\u0628 \u0637\u0628\u064A \u062F\u0642\u064A\u0642. \u0647\u0630\u0627 \u0627\u0644\u0648\u0635\u0641 \u0633\u064A\u064F\u0633\u062A\u062E\u062F\u0645 \u0644\u0627\u062D\u0642\u0627\u064B \u0645\u0646 \u0642\u0650\u0628\u0644 \u0646\u0645\u0627\u0630\u062C AI \u0623\u062E\u0631\u0649 \u0644\u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u062D\u0627\u0644\u0629.`;
+  const result = await model.generateContent([
+    {
+      inlineData: {
+        data: imageBase64,
+        mimeType
+      }
+    },
+    { text: prompt }
+  ]);
+  return result.response.text();
+}
 
 // ../../node_modules/.pnpm/openai@4.104.0_ws@8.20.1_zod@3.25.76/node_modules/openai/internal/qs/formats.mjs
 var default_format = "RFC3986";
@@ -69947,6 +69973,61 @@ router3.post("/chat/sessions/:id/messages", async (req, res) => {
   } catch (err) {
     req.log.error({ err }, "Failed to send message");
     res.status(500).json({ error: "Internal server error" });
+  }
+});
+router3.post("/chat/sessions/:id/messages/image", async (req, res) => {
+  try {
+    const sessionId = parseInt(req.params.id);
+    const { imageBase64, mimeType, content } = req.body;
+    if (!imageBase64) {
+      res.status(400).json({ error: "imageBase64 is required" });
+      return;
+    }
+    req.log.info("Analyzing image with Gemini Vision...");
+    const imageDescription = await analyzeImageWithVision(
+      imageBase64,
+      mimeType ?? "image/jpeg",
+      content?.trim()
+    );
+    const userContent = content?.trim() ? `[\u0635\u0648\u0631\u0629 \u0637\u0628\u064A\u0629] ${content.trim()}` : "[\u0635\u0648\u0631\u0629 \u0637\u0628\u064A\u0629] \u062A\u0645 \u0631\u0641\u0639 \u0635\u0648\u0631\u0629 \u0644\u0644\u062A\u062D\u0644\u064A\u0644";
+    const [userMsg] = await db.insert(chatMessagesTable).values({
+      sessionId,
+      role: "user",
+      content: userContent,
+      analysisData: { type: "image", imageBase64, mimeType: mimeType ?? "image/jpeg", userText: content?.trim() ?? null }
+    }).returning();
+    const messageCount = await db.select().from(chatMessagesTable).where(eq(chatMessagesTable.sessionId, sessionId));
+    if (messageCount.length <= 1) {
+      await db.update(chatSessionsTable).set({ title: userContent.slice(0, 50), updatedAt: /* @__PURE__ */ new Date() }).where(eq(chatSessionsTable.id, sessionId));
+    } else {
+      await db.update(chatSessionsTable).set({ updatedAt: /* @__PURE__ */ new Date() }).where(eq(chatSessionsTable.id, sessionId));
+    }
+    const allMessages = await db.select().from(chatMessagesTable).where(eq(chatMessagesTable.sessionId, sessionId)).orderBy(asc(chatMessagesTable.createdAt));
+    const rawHistory = allMessages.map((m2) => ({
+      role: m2.role,
+      content: m2.id === userMsg.id ? `\u062A\u062D\u0644\u064A\u0644 \u0635\u0648\u0631\u0629 \u0637\u0628\u064A\u0629:
+
+${imageDescription}` : m2.content
+    }));
+    const history = anonymizeChatHistory(rawHistory);
+    req.log.info("Sending image description to parallel AI models...");
+    const { merged, source } = await generateParallel(SYSTEM_PROMPT, history);
+    req.log.info({ source }, "Parallel image AI completed");
+    let analysisData = null;
+    let displayText = "";
+    try {
+      const cleaned = merged.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
+      analysisData = JSON.parse(cleaned);
+      displayText = analysisData?.text ?? merged;
+    } catch {
+      displayText = merged;
+      analysisData = null;
+    }
+    const [aiMsg] = await db.insert(chatMessagesTable).values({ sessionId, role: "assistant", content: displayText, analysisData }).returning();
+    res.json({ userMessage: userMsg, aiMessage: aiMsg, imageDescription });
+  } catch (err) {
+    req.log.error({ err }, "Failed to analyze image");
+    res.status(500).json({ error: "\u0641\u0634\u0644 \u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0635\u0648\u0631\u0629" });
   }
 });
 router3.post("/chat/transcribe", async (req, res) => {
