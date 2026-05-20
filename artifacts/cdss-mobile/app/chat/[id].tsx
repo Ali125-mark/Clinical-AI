@@ -32,6 +32,7 @@ import { useColors } from "@/hooks/useColors";
 import { AnalysisCard } from "@/components/AnalysisCard";
 import { WaveformVisualizer } from "@/components/WaveformVisualizer";
 import { useWebAudioRecorder } from "@/hooks/useWebAudioRecorder";
+import { useWebSpeechRecognition } from "@/hooks/useWebSpeechRecognition";
 
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -53,6 +54,7 @@ export default function ChatScreen() {
 
   const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const webRecorder = useWebAudioRecorder();
+  const webSpeech = useWebSpeechRecognition();
 
   const { data: messages, isLoading } = useGetChatMessages(sessionId);
   const sendMessage = useSendChatMessage();
@@ -191,16 +193,29 @@ export default function ChatScreen() {
   const startRecording = useCallback(async () => {
     try {
       if (Platform.OS === "web") {
-        if (!navigator?.mediaDevices?.getUserMedia) {
-          Alert.alert("غير مدعوم", "المتصفح لا يدعم التسجيل الصوتي.");
-          return;
+        // Use Web Speech API for instant, zero-latency transcription
+        if (webSpeech.isSupported) {
+          const ok = webSpeech.start((text) => {
+            setInput((prev) => (prev ? `${prev} ${text}` : text));
+          });
+          if (ok) {
+            setIsRecording(true);
+          } else {
+            Alert.alert("غير مدعوم", "المتصفح لا يدعم التعرف على الصوت.");
+          }
+        } else {
+          // Fallback: MediaRecorder + Whisper
+          if (!navigator?.mediaDevices?.getUserMedia) {
+            Alert.alert("غير مدعوم", "المتصفح لا يدعم التسجيل الصوتي.");
+            return;
+          }
+          const ok = await webRecorder.start();
+          if (!ok) {
+            Alert.alert("إذن مرفوض", "يلزم الوصول للميكروفون.");
+            return;
+          }
+          setIsRecording(true);
         }
-        const ok = await webRecorder.start();
-        if (!ok) {
-          Alert.alert("إذن مرفوض", "يلزم الوصول للميكروفون لتسجيل الصوت.");
-          return;
-        }
-        setIsRecording(true);
       } else {
         const { granted } = await AudioModule.requestRecordingPermissionsAsync();
         if (!granted) {
@@ -215,49 +230,61 @@ export default function ChatScreen() {
     } catch {
       Alert.alert("خطأ في التسجيل", "تعذّر بدء التسجيل.");
     }
-  }, [audioRecorder, webRecorder]);
+  }, [audioRecorder, webRecorder, webSpeech]);
 
   const stopRecording = useCallback(async () => {
     try {
       setIsRecording(false);
-      setIsTranscribing(true);
-
-      let base64 = "";
-      let mimeType = "audio/m4a";
 
       if (Platform.OS === "web") {
+        if (webSpeech.isSupported) {
+          // Web Speech API: stop triggers onend which calls our callback
+          webSpeech.stop();
+          return;
+        }
+        // Fallback: MediaRecorder + Whisper
+        setIsTranscribing(true);
         const result = await webRecorder.stop();
         if (!result?.base64) { setIsTranscribing(false); return; }
-        base64 = result.base64;
-        mimeType = result.mimeType;
+        const transcription = await transcribeAudio.mutateAsync({
+          data: { audioBase64: result.base64, mimeType: result.mimeType },
+        });
+        if (transcription?.text) {
+          setInput((prev) => (prev ? `${prev} ${transcription.text}` : transcription.text));
+        }
+        setIsTranscribing(false);
       } else {
+        setIsTranscribing(true);
         await audioRecorder.stop();
         const uri = audioRecorder.uri;
         if (!uri) { setIsTranscribing(false); return; }
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        base64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
-      }
-
-      const result = await transcribeAudio.mutateAsync({ data: { audioBase64: base64, mimeType } });
-      if (result?.text) {
-        setInput((prev) => (prev ? `${prev} ${result.text}` : result.text));
+        const base64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
+        const transcription = await transcribeAudio.mutateAsync({ data: { audioBase64: base64, mimeType: "audio/m4a" } });
+        if (transcription?.text) {
+          setInput((prev) => (prev ? `${prev} ${transcription.text}` : transcription.text));
+        }
+        setIsTranscribing(false);
       }
     } catch {
       Alert.alert("خطأ", "تعذّر تحويل الصوت إلى نص.");
-    } finally {
       setIsTranscribing(false);
     }
-  }, [audioRecorder, webRecorder, transcribeAudio]);
+  }, [audioRecorder, webRecorder, transcribeAudio, webSpeech]);
 
   const cancelRecording = useCallback(async () => {
     if (Platform.OS === "web") {
-      webRecorder.cancel();
+      if (webSpeech.isSupported) {
+        webSpeech.cancel();
+      } else {
+        webRecorder.cancel();
+      }
     } else {
       await audioRecorder.stop().catch(() => {});
-      if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
     setIsRecording(false);
-  }, [audioRecorder, webRecorder]);
+  }, [audioRecorder, webRecorder, webSpeech]);
 
   useEffect(() => {
     if (messages && messages.length > 0) {
@@ -453,14 +480,23 @@ export default function ChatScreen() {
               </TouchableOpacity>
             )}
             <View style={[styles.waveformWrap, { backgroundColor: colors.secondary, borderColor: isRecording ? colors.emergency + "70" : colors.border }]}>
-              <WaveformVisualizer
-                isRecording={isRecording}
-                isTranscribing={isTranscribing}
-                duration={recordingDuration}
-                color={colors.emergency}
-                transcribingColor={colors.accent}
-                analyserRef={webRecorder.analyserRef}
-              />
+              {Platform.OS === "web" && webSpeech.isSupported && isRecording ? (
+                <View style={styles.interimWrap}>
+                  <View style={[styles.listeningDot, { backgroundColor: colors.emergency }]} />
+                  <Text style={[styles.interimText, { color: webSpeech.interimText ? colors.foreground : colors.mutedForeground }]} numberOfLines={2}>
+                    {webSpeech.interimText || "تحدث الآن..."}
+                  </Text>
+                </View>
+              ) : (
+                <WaveformVisualizer
+                  isRecording={isRecording}
+                  isTranscribing={isTranscribing}
+                  duration={recordingDuration}
+                  color={colors.emergency}
+                  transcribingColor={colors.accent}
+                  analyserRef={webRecorder.analyserRef}
+                />
+              )}
             </View>
             {isRecording && (
               <TouchableOpacity style={[styles.iconBtn, { backgroundColor: colors.emergency, borderColor: "transparent" }]} onPress={stopRecording}>
@@ -572,5 +608,8 @@ const styles = StyleSheet.create({
   inputBarRecording: { alignItems: "center", paddingVertical: 10 },
   iconBtn: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center", borderWidth: 1 },
   waveformWrap: { flex: 1, borderRadius: 14, borderWidth: 1.5, paddingHorizontal: 8, paddingVertical: 4, minHeight: 52, justifyContent: "center" },
+  interimWrap: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 },
+  listeningDot: { width: 8, height: 8, borderRadius: 4 },
+  interimText: { flex: 1, fontSize: 14, textAlign: "right" },
   textInput: { flex: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, maxHeight: 120, borderWidth: 1 },
 });
