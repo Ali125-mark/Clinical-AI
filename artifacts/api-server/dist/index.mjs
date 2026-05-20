@@ -56467,44 +56467,64 @@ var db = drizzle(pool, { schema: schema_exports });
 
 // src/lib/gemini.ts
 import { GoogleGenerativeAI } from "@google/generative-ai";
+var MODEL_FALLBACK_ORDER = [
+  "gemini-2.0-flash",
+  "gemini-2.0-flash-lite",
+  "gemini-2.5-flash"
+];
 function getClient() {
   if (!process.env.GEMINI_API_KEY) {
     throw new Error("GEMINI_API_KEY is not set.");
   }
   return new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 }
+async function generateWithFallback(fn) {
+  let lastError;
+  for (const modelName of MODEL_FALLBACK_ORDER) {
+    try {
+      return await fn(modelName);
+    } catch (err) {
+      const status = err?.status;
+      if (status === 429 || status === 404) {
+        console.warn(`[gemini] model ${modelName} unavailable (${status}), trying next...`);
+        lastError = err;
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError;
+}
 async function generateText(systemPrompt, userMessages) {
   const genAI = getClient();
-  const model = genAI.getGenerativeModel({
-    model: "gemini-2.0-flash-lite",
-    systemInstruction: systemPrompt
+  return generateWithFallback(async (modelName) => {
+    const model = genAI.getGenerativeModel({
+      model: modelName,
+      systemInstruction: systemPrompt
+    });
+    const history = userMessages.slice(0, -1).map((m) => ({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: m.content }]
+    }));
+    const lastMessage = userMessages[userMessages.length - 1]?.content ?? "";
+    const chat = model.startChat({ history });
+    const result = await chat.sendMessage(lastMessage);
+    return result.response.text();
   });
-  const history = userMessages.slice(0, -1).map((m) => ({
-    role: m.role === "assistant" ? "model" : "user",
-    parts: [{ text: m.content }]
-  }));
-  const lastMessage = userMessages[userMessages.length - 1]?.content ?? "";
-  const chat = model.startChat({ history });
-  const result = await chat.sendMessage(lastMessage);
-  return result.response.text();
 }
 async function transcribeAudio(audioBase64, mimeType) {
   const genAI = getClient();
-  const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash-lite" });
-  const result = await model.generateContent([
-    {
-      inlineData: {
-        data: audioBase64,
-        mimeType
-      }
-    },
-    { text: "Please transcribe this audio accurately. Return only the transcribed text in Arabic, with no extra explanation." }
-  ]);
-  return result.response.text();
+  return generateWithFallback(async (modelName) => {
+    const model = genAI.getGenerativeModel({ model: modelName });
+    const result = await model.generateContent([
+      { inlineData: { data: audioBase64, mimeType } },
+      { text: "Please transcribe this audio accurately. Return only the transcribed text in Arabic, with no extra explanation." }
+    ]);
+    return result.response.text();
+  });
 }
 async function analyzeImageWithVision(imageBase64, mimeType, userText) {
   const genAI = getClient();
-  const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash-lite" });
   const prompt = `\u0623\u0646\u062A \u062E\u0628\u064A\u0631 \u0637\u0628\u064A \u0645\u062A\u062E\u0635\u0635 \u0641\u064A \u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0635\u0648\u0631 \u0627\u0644\u0637\u0628\u064A\u0629 \u0648\u0627\u0644\u0633\u0631\u064A\u0631\u064A\u0629.
 
 \u0642\u0645 \u0628\u062A\u062D\u0644\u064A\u0644 \u0647\u0630\u0647 \u0627\u0644\u0635\u0648\u0631\u0629 \u0627\u0644\u0637\u0628\u064A\u0629 \u0628\u062F\u0642\u0629 \u0639\u0627\u0644\u064A\u0629 \u0648\u0623\u0639\u0637\u0646\u064A \u0648\u0635\u0641\u0627\u064B \u0633\u0631\u064A\u0631\u064A\u0627\u064B \u062A\u0641\u0635\u064A\u0644\u064A\u0627\u064B \u064A\u0634\u0645\u0644:
@@ -56516,17 +56536,15 @@ async function analyzeImageWithVision(imageBase64, mimeType, userText) {
 
 ${userText ? `\u0645\u0644\u0627\u062D\u0638\u0629 \u0627\u0644\u0637\u0628\u064A\u0628: ${userText}` : ""}
 
-\u0623\u062C\u0628 \u0628\u0627\u0644\u0639\u0631\u0628\u064A\u0629 \u0648\u0628\u0623\u0633\u0644\u0648\u0628 \u0637\u0628\u064A \u062F\u0642\u064A\u0642. \u0647\u0630\u0627 \u0627\u0644\u0648\u0635\u0641 \u0633\u064A\u064F\u0633\u062A\u062E\u062F\u0645 \u0644\u0627\u062D\u0642\u0627\u064B \u0645\u0646 \u0642\u0650\u0628\u0644 \u0646\u0645\u0627\u0630\u062C AI \u0623\u062E\u0631\u0649 \u0644\u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u062D\u0627\u0644\u0629.`;
-  const result = await model.generateContent([
-    {
-      inlineData: {
-        data: imageBase64,
-        mimeType
-      }
-    },
-    { text: prompt }
-  ]);
-  return result.response.text();
+\u0623\u062C\u0628 \u0628\u0627\u0644\u0639\u0631\u0628\u064A\u0629 \u0648\u0628\u0623\u0633\u0644\u0648\u0628 \u0637\u0628\u064A \u062F\u0642\u064A\u0642.`;
+  return generateWithFallback(async (modelName) => {
+    const model = genAI.getGenerativeModel({ model: modelName });
+    const result = await model.generateContent([
+      { inlineData: { data: imageBase64, mimeType } },
+      { text: prompt }
+    ]);
+    return result.response.text();
+  });
 }
 
 // src/lib/parallel-ai.ts
