@@ -10,7 +10,7 @@ function getClient(): GoogleGenerativeAI {
 export async function generateText(systemPrompt: string, userMessages: Array<{ role: "user" | "assistant"; content: string }>): Promise<string> {
   const genAI = getClient();
   const model = genAI.getGenerativeModel({
-    model: "gemini-1.5-flash",
+    model: "gemini-2.0-flash-lite",
     systemInstruction: systemPrompt,
   });
 
@@ -34,7 +34,7 @@ export async function transcribeAudio(
   mimeType: string
 ): Promise<string> {
   const genAI = getClient();
-  const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+  const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash-lite" });
 
   const result = await model.generateContent([
     {
@@ -59,7 +59,7 @@ export async function analyzeImageWithVision(
   userText?: string
 ): Promise<string> {
   const genAI = getClient();
-  const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+  const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash-lite" });
 
   const prompt = `أنت خبير طبي متخصص في تحليل الصور الطبية والسريرية.
 

@@ -56476,7 +56476,7 @@ function getClient() {
 async function generateText(systemPrompt, userMessages) {
   const genAI = getClient();
   const model = genAI.getGenerativeModel({
-    model: "gemini-1.5-flash",
+    model: "gemini-2.0-flash-lite",
     systemInstruction: systemPrompt
   });
   const history = userMessages.slice(0, -1).map((m) => ({
@@ -56490,7 +56490,7 @@ async function generateText(systemPrompt, userMessages) {
 }
 async function transcribeAudio(audioBase64, mimeType) {
   const genAI = getClient();
-  const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+  const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash-lite" });
   const result = await model.generateContent([
     {
       inlineData: {
@@ -56504,7 +56504,7 @@ async function transcribeAudio(audioBase64, mimeType) {
 }
 async function analyzeImageWithVision(imageBase64, mimeType, userText) {
   const genAI = getClient();
-  const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+  const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash-lite" });
   const prompt = `\u0623\u0646\u062A \u062E\u0628\u064A\u0631 \u0637\u0628\u064A \u0645\u062A\u062E\u0635\u0635 \u0641\u064A \u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0635\u0648\u0631 \u0627\u0644\u0637\u0628\u064A\u0629 \u0648\u0627\u0644\u0633\u0631\u064A\u0631\u064A\u0629.
 
 \u0642\u0645 \u0628\u062A\u062D\u0644\u064A\u0644 \u0647\u0630\u0647 \u0627\u0644\u0635\u0648\u0631\u0629 \u0627\u0644\u0637\u0628\u064A\u0629 \u0628\u062F\u0642\u0629 \u0639\u0627\u0644\u064A\u0629 \u0648\u0623\u0639\u0637\u0646\u064A \u0648\u0635\u0641\u0627\u064B \u0633\u0631\u064A\u0631\u064A\u0627\u064B \u062A\u0641\u0635\u064A\u0644\u064A\u0627\u064B \u064A\u0634\u0645\u0644:
