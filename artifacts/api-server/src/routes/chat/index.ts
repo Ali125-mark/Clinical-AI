@@ -15,6 +15,45 @@ function getOpenAIClient(): OpenAI {
   return new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 }
 
+function extractDisplayText(parsed: Record<string, unknown>): string {
+  if (parsed.type === "analysis") {
+    const diagnoses = (parsed.diagnoses as Array<{ name: string }> | undefined) ?? [];
+    if (diagnoses.length > 0) {
+      return `التشخيص المحتمل: ${diagnoses.map((d) => d.name).join("، ")}`;
+    }
+    return "تم إجراء التحليل الطبي.";
+  }
+  if (parsed.type === "question") {
+    return "يحتاج المساعد لمزيد من المعلومات.";
+  }
+  return "";
+}
+
+function parseAIResponse(merged: string): { analysisData: Record<string, unknown> | null; displayText: string } {
+  try {
+    const stripped = merged.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      parsed = JSON.parse(stripped);
+    } catch {
+      const s = stripped.indexOf("{");
+      const e = stripped.lastIndexOf("}");
+      if (s !== -1 && e > s) parsed = JSON.parse(stripped.slice(s, e + 1));
+    }
+
+    if (parsed && (parsed.type === "analysis" || parsed.type === "question")) {
+      const displayText = (parsed.text as string) || extractDisplayText(parsed);
+      return { analysisData: parsed, displayText };
+    }
+    if (parsed) {
+      return { analysisData: null, displayText: (parsed.text as string) || merged };
+    }
+    return { analysisData: null, displayText: merged };
+  } catch {
+    return { analysisData: null, displayText: merged };
+  }
+}
+
 const router = Router();
 
 const SYSTEM_PROMPT = `أنت مساعد طبي ذكي متخصص في دعم قرارات الأطباء. دورك هو مساعدة الأطباء في تحليل الأعراض وتقديم المعلومات الطبية.
@@ -173,17 +212,10 @@ router.post("/chat/sessions/:id/messages", async (req, res) => {
     const { merged, source } = await generateParallel(SYSTEM_PROMPT, history);
     req.log.info({ source }, "Parallel AI completed");
 
-    let analysisData: Record<string, unknown> | null = null;
-    let displayText = "";
-
-    try {
-      const cleaned = merged.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
-      analysisData = JSON.parse(cleaned);
-      displayText = (analysisData?.text as string) ?? merged;
-    } catch {
-      displayText = merged;
-      analysisData = null;
-    }
+    const { analysisData, displayText: rawText } = parseAIResponse(merged);
+    const displayText = (!rawText || rawText.trim() === "{}" || rawText.trim().startsWith("{"))
+      ? "تم استلام رد من المساعد الطبي."
+      : rawText;
 
     // Save AI message
     const [aiMsg] = await db
@@ -272,22 +304,15 @@ router.post("/chat/sessions/:id/messages/image", async (req, res) => {
     const { merged, source } = await generateParallel(SYSTEM_PROMPT, history);
     req.log.info({ source }, "Parallel image AI completed");
 
-    let analysisData: Record<string, unknown> | null = null;
-    let displayText = "";
-
-    try {
-      const cleaned = merged.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
-      analysisData = JSON.parse(cleaned);
-      displayText = (analysisData?.text as string) ?? merged;
-    } catch {
-      displayText = merged;
-      analysisData = null;
-    }
+    const { analysisData: imgAnalysisData, displayText: imgRawText } = parseAIResponse(merged);
+    const imgDisplayText = (!imgRawText || imgRawText.trim() === "{}" || imgRawText.trim().startsWith("{"))
+      ? "تم تحليل الصورة الطبية."
+      : imgRawText;
 
     // Save AI message
     const [aiMsg] = await db
       .insert(chatMessagesTable)
-      .values({ sessionId, role: "assistant", content: displayText, analysisData })
+      .values({ sessionId, role: "assistant", content: imgDisplayText, analysisData: imgAnalysisData })
       .returning();
 
     res.json({ userMessage: userMsg, aiMessage: aiMsg, imageDescription });

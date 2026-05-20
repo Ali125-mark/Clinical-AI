@@ -62763,7 +62763,7 @@ function getClient() {
 async function generateText(systemPrompt, userMessages) {
   const genAI = getClient();
   const model = genAI.getGenerativeModel({
-    model: "gemini-2.0-flash",
+    model: "gemini-1.5-flash",
     systemInstruction: systemPrompt
   });
   const history = userMessages.slice(0, -1).map((m2) => ({
@@ -62777,7 +62777,7 @@ async function generateText(systemPrompt, userMessages) {
 }
 async function analyzeImageWithVision(imageBase64, mimeType, userText) {
   const genAI = getClient();
-  const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash" });
+  const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
   const prompt = `\u0623\u0646\u062A \u062E\u0628\u064A\u0631 \u0637\u0628\u064A \u0645\u062A\u062E\u0635\u0635 \u0641\u064A \u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0635\u0648\u0631 \u0627\u0644\u0637\u0628\u064A\u0629 \u0648\u0627\u0644\u0633\u0631\u064A\u0631\u064A\u0629.
 
 \u0642\u0645 \u0628\u062A\u062D\u0644\u064A\u0644 \u0647\u0630\u0647 \u0627\u0644\u0635\u0648\u0631\u0629 \u0627\u0644\u0637\u0628\u064A\u0629 \u0628\u062F\u0642\u0629 \u0639\u0627\u0644\u064A\u0629 \u0648\u0623\u0639\u0637\u0646\u064A \u0648\u0635\u0641\u0627\u064B \u0633\u0631\u064A\u0631\u064A\u0627\u064B \u062A\u0641\u0635\u064A\u0644\u064A\u0627\u064B \u064A\u0634\u0645\u0644:
@@ -69567,8 +69567,17 @@ function computeConsensusReport(allResults) {
 // src/lib/parallel-ai.ts
 function tryParseJSON(text2) {
   try {
-    const cleaned = text2.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
-    return JSON.parse(cleaned);
+    const stripped = text2.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
+    try {
+      return JSON.parse(stripped);
+    } catch {
+      const start = stripped.indexOf("{");
+      const end = stripped.lastIndexOf("}");
+      if (start !== -1 && end > start) {
+        return JSON.parse(stripped.slice(start, end + 1));
+      }
+      return null;
+    }
   } catch {
     return null;
   }
@@ -69579,13 +69588,26 @@ async function generateParallel(systemPrompt, userMessages) {
     openaiGenerateText(systemPrompt, userMessages),
     groqGenerateText(systemPrompt, userMessages)
   ]);
-  const geminiText = geminiResult.status === "fulfilled" ? geminiResult.value : null;
-  const openaiText = openaiResult.status === "fulfilled" ? openaiResult.value : null;
-  const groqText = groqResult.status === "fulfilled" ? groqResult.value : null;
+  if (geminiResult.status === "rejected") {
+    console.error("[parallel-ai] Gemini failed:", geminiResult.reason);
+  }
+  if (openaiResult.status === "rejected") {
+    console.error("[parallel-ai] OpenAI failed:", openaiResult.reason);
+  }
+  if (groqResult.status === "rejected") {
+    console.error("[parallel-ai] Groq failed:", groqResult.reason);
+  }
+  const geminiText = geminiResult.status === "fulfilled" && geminiText_valid(geminiResult.value) ? geminiResult.value : null;
+  const openaiText = openaiResult.status === "fulfilled" && geminiText_valid(openaiResult.value) ? openaiResult.value : null;
+  const groqText = groqResult.status === "fulfilled" && geminiText_valid(groqResult.value) ? groqResult.value : null;
   const geminiData = geminiText ? tryParseJSON(geminiText) : null;
   const openaiData = openaiText ? tryParseJSON(openaiText) : null;
   const groqData = groqText ? tryParseJSON(groqText) : null;
-  const validCount = [geminiData, openaiData, groqData].filter(Boolean).length;
+  const validParsed = [geminiData, openaiData, groqData].filter(
+    (d2) => d2 && (d2.type === "analysis" || d2.type === "question")
+  );
+  const validCount = validParsed.length;
+  console.log(`[parallel-ai] gemini=${geminiText ? "ok" : "null"} openai=${openaiText ? "ok" : "null"} groq=${groqText ? "ok" : "null"} validCount=${validCount}`);
   if (validCount >= 2) {
     const merged = computeConsensusReport([geminiData, openaiData, groqData]);
     return {
@@ -69596,15 +69618,20 @@ async function generateParallel(systemPrompt, userMessages) {
       source: "merged"
     };
   }
-  const fallbackText = geminiText ?? openaiText ?? groqText ?? "{}";
-  const source = geminiText ? "gemini" : openaiText ? "openai" : "groq";
+  const bestText = validParsed.length === 1 ? geminiData && (geminiData.type === "analysis" || geminiData.type === "question") ? geminiText : openaiData && (openaiData.type === "analysis" || openaiData.type === "question") ? openaiText : groqText : geminiText ?? openaiText ?? groqText ?? null;
+  const source = geminiText && (geminiData?.type === "analysis" || geminiData?.type === "question") ? "gemini" : openaiText && (openaiData?.type === "analysis" || openaiData?.type === "question") ? "openai" : groqText && (groqData?.type === "analysis" || groqData?.type === "question") ? "groq" : geminiText ? "gemini" : openaiText ? "openai" : "groq";
   return {
     gemini: geminiText,
     openai: openaiText,
     groq: groqText,
-    merged: fallbackText,
+    merged: bestText ?? "{}",
     source
   };
+}
+function geminiText_valid(text2) {
+  if (!text2) return false;
+  const t2 = text2.trim();
+  return t2.length > 2;
 }
 
 // src/lib/privacy.ts
@@ -69853,6 +69880,42 @@ function getOpenAIClient() {
   }
   return new openai_default({ apiKey: process.env.OPENAI_API_KEY });
 }
+function extractDisplayText(parsed) {
+  if (parsed.type === "analysis") {
+    const diagnoses = parsed.diagnoses ?? [];
+    if (diagnoses.length > 0) {
+      return `\u0627\u0644\u062A\u0634\u062E\u064A\u0635 \u0627\u0644\u0645\u062D\u062A\u0645\u0644: ${diagnoses.map((d2) => d2.name).join("\u060C ")}`;
+    }
+    return "\u062A\u0645 \u0625\u062C\u0631\u0627\u0621 \u0627\u0644\u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0637\u0628\u064A.";
+  }
+  if (parsed.type === "question") {
+    return "\u064A\u062D\u062A\u0627\u062C \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0644\u0645\u0632\u064A\u062F \u0645\u0646 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A.";
+  }
+  return "";
+}
+function parseAIResponse(merged) {
+  try {
+    const stripped = merged.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
+    let parsed = null;
+    try {
+      parsed = JSON.parse(stripped);
+    } catch {
+      const s2 = stripped.indexOf("{");
+      const e2 = stripped.lastIndexOf("}");
+      if (s2 !== -1 && e2 > s2) parsed = JSON.parse(stripped.slice(s2, e2 + 1));
+    }
+    if (parsed && (parsed.type === "analysis" || parsed.type === "question")) {
+      const displayText = parsed.text || extractDisplayText(parsed);
+      return { analysisData: parsed, displayText };
+    }
+    if (parsed) {
+      return { analysisData: null, displayText: parsed.text || merged };
+    }
+    return { analysisData: null, displayText: merged };
+  } catch {
+    return { analysisData: null, displayText: merged };
+  }
+}
 var router3 = (0, import_express3.Router)();
 var SYSTEM_PROMPT = `\u0623\u0646\u062A \u0645\u0633\u0627\u0639\u062F \u0637\u0628\u064A \u0630\u0643\u064A \u0645\u062A\u062E\u0635\u0635 \u0641\u064A \u062F\u0639\u0645 \u0642\u0631\u0627\u0631\u0627\u062A \u0627\u0644\u0623\u0637\u0628\u0627\u0621. \u062F\u0648\u0631\u0643 \u0647\u0648 \u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0623\u0637\u0628\u0627\u0621 \u0641\u064A \u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0623\u0639\u0631\u0627\u0636 \u0648\u062A\u0642\u062F\u064A\u0645 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0627\u0644\u0637\u0628\u064A\u0629.
 
@@ -69958,16 +70021,8 @@ router3.post("/chat/sessions/:id/messages", async (req, res) => {
     const history = anonymizeChatHistory(rawHistory);
     const { merged, source } = await generateParallel(SYSTEM_PROMPT, history);
     req.log.info({ source }, "Parallel AI completed");
-    let analysisData = null;
-    let displayText = "";
-    try {
-      const cleaned = merged.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
-      analysisData = JSON.parse(cleaned);
-      displayText = analysisData?.text ?? merged;
-    } catch {
-      displayText = merged;
-      analysisData = null;
-    }
+    const { analysisData, displayText: rawText } = parseAIResponse(merged);
+    const displayText = !rawText || rawText.trim() === "{}" || rawText.trim().startsWith("{") ? "\u062A\u0645 \u0627\u0633\u062A\u0644\u0627\u0645 \u0631\u062F \u0645\u0646 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0627\u0644\u0637\u0628\u064A." : rawText;
     const [aiMsg] = await db.insert(chatMessagesTable).values({ sessionId, role: "assistant", content: displayText, analysisData }).returning();
     res.json({ userMessage: userMsg, aiMessage: aiMsg });
   } catch (err) {
@@ -70013,17 +70068,9 @@ ${imageDescription}` : m2.content
     req.log.info("Sending image description to parallel AI models...");
     const { merged, source } = await generateParallel(SYSTEM_PROMPT, history);
     req.log.info({ source }, "Parallel image AI completed");
-    let analysisData = null;
-    let displayText = "";
-    try {
-      const cleaned = merged.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
-      analysisData = JSON.parse(cleaned);
-      displayText = analysisData?.text ?? merged;
-    } catch {
-      displayText = merged;
-      analysisData = null;
-    }
-    const [aiMsg] = await db.insert(chatMessagesTable).values({ sessionId, role: "assistant", content: displayText, analysisData }).returning();
+    const { analysisData: imgAnalysisData, displayText: imgRawText } = parseAIResponse(merged);
+    const imgDisplayText = !imgRawText || imgRawText.trim() === "{}" || imgRawText.trim().startsWith("{") ? "\u062A\u0645 \u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0635\u0648\u0631\u0629 \u0627\u0644\u0637\u0628\u064A\u0629." : imgRawText;
+    const [aiMsg] = await db.insert(chatMessagesTable).values({ sessionId, role: "assistant", content: imgDisplayText, analysisData: imgAnalysisData }).returning();
     res.json({ userMessage: userMsg, aiMessage: aiMsg, imageDescription });
   } catch (err) {
     req.log.error({ err }, "Failed to analyze image");

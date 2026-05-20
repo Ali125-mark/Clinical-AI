@@ -13,8 +13,19 @@ export interface ParallelAIResult {
 
 function tryParseJSON(text: string): Record<string, unknown> | null {
   try {
-    const cleaned = text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
-    return JSON.parse(cleaned);
+    // First try direct parse after stripping code fences
+    const stripped = text.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
+    try {
+      return JSON.parse(stripped);
+    } catch {
+      // If that fails, extract JSON object between first { and last }
+      const start = stripped.indexOf("{");
+      const end = stripped.lastIndexOf("}");
+      if (start !== -1 && end > start) {
+        return JSON.parse(stripped.slice(start, end + 1));
+      }
+      return null;
+    }
   } catch {
     return null;
   }
@@ -30,18 +41,33 @@ export async function generateParallel(
     groqGenerateText(systemPrompt, userMessages),
   ]);
 
-  const geminiText = geminiResult.status === "fulfilled" ? geminiResult.value : null;
-  const openaiText = openaiResult.status === "fulfilled" ? openaiResult.value : null;
-  const groqText   = groqResult.status   === "fulfilled" ? groqResult.value   : null;
+  if (geminiResult.status === "rejected") {
+    console.error("[parallel-ai] Gemini failed:", geminiResult.reason);
+  }
+  if (openaiResult.status === "rejected") {
+    console.error("[parallel-ai] OpenAI failed:", openaiResult.reason);
+  }
+  if (groqResult.status === "rejected") {
+    console.error("[parallel-ai] Groq failed:", groqResult.reason);
+  }
+
+  const geminiText = geminiResult.status === "fulfilled" && geminiText_valid(geminiResult.value) ? geminiResult.value : null;
+  const openaiText = openaiResult.status === "fulfilled" && geminiText_valid(openaiResult.value) ? openaiResult.value : null;
+  const groqText   = groqResult.status   === "fulfilled" && geminiText_valid(groqResult.value)   ? groqResult.value   : null;
 
   const geminiData = geminiText ? tryParseJSON(geminiText) : null;
   const openaiData = openaiText ? tryParseJSON(openaiText) : null;
   const groqData   = groqText   ? tryParseJSON(groqText)   : null;
 
-  const validCount = [geminiData, openaiData, groqData].filter(Boolean).length;
+  // Only count as valid if the JSON has a meaningful type field
+  const validParsed = [geminiData, openaiData, groqData].filter(
+    (d) => d && (d.type === "analysis" || d.type === "question")
+  );
+  const validCount = validParsed.length;
+
+  console.log(`[parallel-ai] gemini=${geminiText ? "ok" : "null"} openai=${openaiText ? "ok" : "null"} groq=${groqText ? "ok" : "null"} validCount=${validCount}`);
 
   if (validCount >= 2) {
-    // Run similarity-based consensus selection across all model outputs
     const merged = computeConsensusReport([geminiData, openaiData, groqData]);
     return {
       gemini: geminiText,
@@ -52,14 +78,30 @@ export async function generateParallel(
     };
   }
 
-  // Fallback: use whichever single model responded
-  const fallbackText = geminiText ?? openaiText ?? groqText ?? "{}";
-  const source = geminiText ? "gemini" : openaiText ? "openai" : "groq";
+  // Single valid model fallback — prefer the one with real JSON
+  const bestText = validParsed.length === 1
+    ? (geminiData && (geminiData.type === "analysis" || geminiData.type === "question") ? geminiText
+      : openaiData && (openaiData.type === "analysis" || openaiData.type === "question") ? openaiText
+      : groqText)
+    : (geminiText ?? openaiText ?? groqText ?? null);
+
+  const source: ParallelAIResult["source"] =
+    geminiText && (geminiData?.type === "analysis" || geminiData?.type === "question") ? "gemini"
+    : openaiText && (openaiData?.type === "analysis" || openaiData?.type === "question") ? "openai"
+    : groqText && (groqData?.type === "analysis" || groqData?.type === "question") ? "groq"
+    : geminiText ? "gemini" : openaiText ? "openai" : "groq";
+
   return {
     gemini: geminiText,
     openai: openaiText,
     groq:   groqText,
-    merged: fallbackText,
+    merged: bestText ?? "{}",
     source,
   };
+}
+
+function geminiText_valid(text: string | null | undefined): boolean {
+  if (!text) return false;
+  const t = text.trim();
+  return t.length > 2; // not empty string or "{}"
 }

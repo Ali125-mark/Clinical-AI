@@ -10,7 +10,7 @@ function getClient(): GoogleGenerativeAI {
 export async function generateText(systemPrompt: string, userMessages: Array<{ role: "user" | "assistant"; content: string }>): Promise<string> {
   const genAI = getClient();
   const model = genAI.getGenerativeModel({
-    model: "gemini-2.0-flash",
+    model: "gemini-1.5-flash",
     systemInstruction: systemPrompt,
   });
 
@@ -36,7 +36,7 @@ export async function analyzeImageWithVision(
   userText?: string
 ): Promise<string> {
   const genAI = getClient();
-  const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash" });
+  const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
 
   const prompt = `أنت خبير طبي متخصص في تحليل الصور الطبية والسريرية.
 
