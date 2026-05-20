@@ -2,18 +2,10 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { chatSessionsTable, chatMessagesTable } from "@workspace/db";
 import { generateParallel } from "../../lib/parallel-ai";
-import { analyzeImageWithVision } from "../../lib/gemini";
+import { analyzeImageWithVision, transcribeAudio } from "../../lib/gemini";
 import { anonymizeChatHistory } from "../../lib/privacy";
-import OpenAI, { toFile } from "openai";
 
 import { eq, desc, asc } from "drizzle-orm";
-
-function getOpenAIClient(): OpenAI {
-  if (!process.env.OPENAI_API_KEY) {
-    throw new Error("OPENAI_API_KEY is not set.");
-  }
-  return new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-}
 
 function extractDisplayText(parsed: Record<string, unknown>): string {
   if (parsed.type === "analysis") {
@@ -322,7 +314,7 @@ router.post("/chat/sessions/:id/messages/image", async (req, res) => {
   }
 });
 
-// POST /chat/transcribe - voice to text via OpenAI Whisper
+// POST /chat/transcribe - voice to text via Gemini
 router.post("/chat/transcribe", async (req, res) => {
   try {
     const { audioBase64, mimeType } = req.body;
@@ -331,20 +323,10 @@ router.post("/chat/transcribe", async (req, res) => {
       return;
     }
 
-    const buffer = Buffer.from(audioBase64, "base64");
-    const ext = mimeType?.includes("wav") ? "wav" : mimeType?.includes("webm") ? "webm" : "m4a";
-    const fileMime = mimeType ?? "audio/m4a";
+    const text = await transcribeAudio(audioBase64, mimeType ?? "audio/m4a");
 
-    const file = await toFile(buffer, `recording.${ext}`, { type: fileMime });
-
-    const transcription = await getOpenAIClient().audio.transcriptions.create({
-      file,
-      model: "whisper-1",
-      language: "ar",
-    });
-
-    req.log.info({ chars: transcription.text?.length }, "Audio transcribed");
-    res.json({ text: transcription.text ?? "" });
+    req.log.info({ chars: text?.length }, "Audio transcribed via Gemini");
+    res.json({ text: text ?? "" });
   } catch (err) {
     req.log.error({ err }, "Transcription failed");
     res.status(500).json({ error: "فشل تحويل الصوت إلى نص" });

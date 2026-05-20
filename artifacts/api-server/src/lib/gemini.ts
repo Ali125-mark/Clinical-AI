@@ -27,6 +27,29 @@ export async function generateText(systemPrompt: string, userMessages: Array<{ r
 }
 
 /**
+ * Transcribe audio using Gemini.
+ */
+export async function transcribeAudio(
+  audioBase64: string,
+  mimeType: string
+): Promise<string> {
+  const genAI = getClient();
+  const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+
+  const result = await model.generateContent([
+    {
+      inlineData: {
+        data: audioBase64,
+        mimeType: mimeType,
+      },
+    },
+    { text: "Please transcribe this audio accurately. Return only the transcribed text in Arabic, with no extra explanation." },
+  ]);
+
+  return result.response.text();
+}
+
+/**
  * Analyze a medical image using Gemini Vision.
  * Returns a detailed clinical description to be passed to all AI models.
  */
