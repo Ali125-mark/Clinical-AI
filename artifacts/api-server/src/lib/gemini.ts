@@ -1,12 +1,14 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 
-if (!process.env.GEMINI_API_KEY) {
-  throw new Error("GEMINI_API_KEY must be set.");
+function getClient(): GoogleGenerativeAI {
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error("GEMINI_API_KEY is not set.");
+  }
+  return new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 }
 
-export const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-
 export async function generateText(systemPrompt: string, userMessages: Array<{ role: "user" | "assistant"; content: string }>): Promise<string> {
+  const genAI = getClient();
   const model = genAI.getGenerativeModel({
     model: "gemini-2.0-flash",
     systemInstruction: systemPrompt,

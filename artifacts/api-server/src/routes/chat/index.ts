@@ -3,9 +3,16 @@ import { db } from "@workspace/db";
 import { chatSessionsTable, chatMessagesTable } from "@workspace/db";
 import { generateParallel } from "../../lib/parallel-ai";
 import { anonymizeChatHistory } from "../../lib/privacy";
-import { openaiClient } from "../../lib/openai";
-import { toFile } from "openai";
+import OpenAI, { toFile } from "openai";
+
 import { eq, desc, asc } from "drizzle-orm";
+
+function getOpenAIClient(): OpenAI {
+  if (!process.env.OPENAI_API_KEY) {
+    throw new Error("OPENAI_API_KEY is not set.");
+  }
+  return new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+}
 
 const router = Router();
 
@@ -205,7 +212,7 @@ router.post("/chat/transcribe", async (req, res) => {
 
     const file = await toFile(buffer, `recording.${ext}`, { type: fileMime });
 
-    const transcription = await openaiClient.audio.transcriptions.create({
+    const transcription = await getOpenAIClient().audio.transcriptions.create({
       file,
       model: "whisper-1",
       language: "ar",

@@ -62754,11 +62754,14 @@ var db = drizzle(pool, { schema: schema_exports });
 
 // src/lib/gemini.ts
 import { GoogleGenerativeAI } from "@google/generative-ai";
-if (!process.env.GEMINI_API_KEY) {
-  throw new Error("GEMINI_API_KEY must be set.");
+function getClient() {
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error("GEMINI_API_KEY is not set.");
+  }
+  return new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 }
-var genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 async function generateText(systemPrompt, userMessages) {
+  const genAI = getClient();
   const model = genAI.getGenerativeModel({
     model: "gemini-2.0-flash",
     systemInstruction: systemPrompt
@@ -69370,18 +69373,19 @@ OpenAI.ContainerListResponsesPage = ContainerListResponsesPage;
 var openai_default = OpenAI;
 
 // src/lib/openai.ts
-if (!process.env.OPENAI_API_KEY) {
-  throw new Error("OPENAI_API_KEY must be set.");
+function getClient2() {
+  if (!process.env.OPENAI_API_KEY) {
+    throw new Error("OPENAI_API_KEY is not set.");
+  }
+  return new openai_default({ apiKey: process.env.OPENAI_API_KEY });
 }
-var openaiClient = new openai_default({
-  apiKey: process.env.OPENAI_API_KEY
-});
 async function openaiGenerateText(systemPrompt, userMessages) {
+  const client = getClient2();
   const messages2 = [
     { role: "system", content: systemPrompt },
     ...userMessages.map((m2) => ({ role: m2.role, content: m2.content }))
   ];
-  const response = await openaiClient.chat.completions.create({
+  const response = await client.chat.completions.create({
     model: "gpt-4o-mini",
     messages: messages2,
     response_format: { type: "json_object" },
@@ -69391,19 +69395,22 @@ async function openaiGenerateText(systemPrompt, userMessages) {
 }
 
 // src/lib/groq.ts
-if (!process.env.GROQ_API_KEY) {
-  throw new Error("GROQ_API_KEY must be set.");
+function getClient3() {
+  if (!process.env.GROQ_API_KEY) {
+    throw new Error("GROQ_API_KEY is not set.");
+  }
+  return new openai_default({
+    apiKey: process.env.GROQ_API_KEY,
+    baseURL: "https://api.groq.com/openai/v1"
+  });
 }
-var groqClient = new openai_default({
-  apiKey: process.env.GROQ_API_KEY,
-  baseURL: "https://api.groq.com/openai/v1"
-});
 async function groqGenerateText(systemPrompt, userMessages) {
+  const client = getClient3();
   const messages2 = [
     { role: "system", content: systemPrompt },
     ...userMessages.map((m2) => ({ role: m2.role, content: m2.content }))
   ];
-  const response = await groqClient.chat.completions.create({
+  const response = await client.chat.completions.create({
     model: "llama-3.3-70b-versatile",
     messages: messages2,
     response_format: { type: "json_object" },
@@ -69814,6 +69821,12 @@ var cases_default = router2;
 
 // src/routes/chat/index.ts
 var import_express3 = __toESM(require_express2(), 1);
+function getOpenAIClient() {
+  if (!process.env.OPENAI_API_KEY) {
+    throw new Error("OPENAI_API_KEY is not set.");
+  }
+  return new openai_default({ apiKey: process.env.OPENAI_API_KEY });
+}
 var router3 = (0, import_express3.Router)();
 var SYSTEM_PROMPT = `\u0623\u0646\u062A \u0645\u0633\u0627\u0639\u062F \u0637\u0628\u064A \u0630\u0643\u064A \u0645\u062A\u062E\u0635\u0635 \u0641\u064A \u062F\u0639\u0645 \u0642\u0631\u0627\u0631\u0627\u062A \u0627\u0644\u0623\u0637\u0628\u0627\u0621. \u062F\u0648\u0631\u0643 \u0647\u0648 \u0645\u0633\u0627\u0639\u062F\u0629 \u0627\u0644\u0623\u0637\u0628\u0627\u0621 \u0641\u064A \u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0623\u0639\u0631\u0627\u0636 \u0648\u062A\u0642\u062F\u064A\u0645 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0627\u0644\u0637\u0628\u064A\u0629.
 
@@ -69947,7 +69960,7 @@ router3.post("/chat/transcribe", async (req, res) => {
     const ext = mimeType?.includes("wav") ? "wav" : mimeType?.includes("webm") ? "webm" : "m4a";
     const fileMime = mimeType ?? "audio/m4a";
     const file2 = await toFile(buffer, `recording.${ext}`, { type: fileMime });
-    const transcription = await openaiClient.audio.transcriptions.create({
+    const transcription = await getOpenAIClient().audio.transcriptions.create({
       file: file2,
       model: "whisper-1",
       language: "ar"
