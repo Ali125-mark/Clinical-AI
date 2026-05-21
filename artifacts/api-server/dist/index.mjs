@@ -56468,9 +56468,9 @@ var db = drizzle(pool, { schema: schema_exports });
 // src/lib/gemini.ts
 import { GoogleGenerativeAI } from "@google/generative-ai";
 var MODEL_FALLBACK_ORDER = [
+  "gemini-2.5-flash",
   "gemini-2.0-flash",
-  "gemini-2.0-flash-lite",
-  "gemini-2.5-flash"
+  "gemini-2.0-flash-lite"
 ];
 function getClient() {
   if (!process.env.GEMINI_API_KEY) {
