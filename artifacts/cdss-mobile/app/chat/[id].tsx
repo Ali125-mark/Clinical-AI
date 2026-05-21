@@ -222,7 +222,7 @@ export default function ChatScreen() {
           Alert.alert("إذن مرفوض", "يلزم الوصول للميكروفون.");
           return;
         }
-        await AudioModule.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true });
+        await AudioModule.setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
         audioRecorder.record();
         setIsRecording(true);
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -259,7 +259,7 @@ export default function ChatScreen() {
         const uri = audioRecorder.uri;
         if (!uri) { setIsTranscribing(false); return; }
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        const base64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
+        const base64 = await FileSystem.readAsStringAsync(uri, { encoding: "base64" });
         const transcription = await transcribeAudio.mutateAsync({ data: { audioBase64: base64, mimeType: "audio/m4a" } });
         if (transcription?.text) {
           setInput((prev) => (prev ? `${prev} ${transcription.text}` : transcription.text));

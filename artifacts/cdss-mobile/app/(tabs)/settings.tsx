@@ -59,10 +59,12 @@ export default function AboutScreen() {
         ))}
 
         <View style={[styles.infoCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Text style={[styles.infoTitle, { color: colors.foreground }]}></Text>
-          {[
-        
-          ].map(([label, value]) => (
+          <Text style={[styles.infoTitle, { color: colors.foreground }]}>معلومات النظام</Text>
+          {([
+            ["الإصدار", "1.0.0"],
+            ["النموذج", "Gemini 2.5 Flash"],
+            ["المنصة", "React Native / Expo"],
+          ] as [string, string][]).map(([label, value]) => (
             <View key={label} style={[styles.infoRow, { borderTopColor: colors.border }]}>
               <Text style={[styles.infoLabel, { color: colors.mutedForeground }]}>{label}</Text>
               <Text style={[styles.infoValue, { color: colors.foreground }]}>{value}</Text>

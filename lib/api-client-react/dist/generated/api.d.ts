@@ -1,5 +1,5 @@
 import type { QueryKey, UseMutationOptions, UseMutationResult, UseQueryOptions, UseQueryResult } from "@tanstack/react-query";
-import type { CaseAnalysis, ChatMessage, ChatSession, CreateCaseBody, CreateSessionBody, HealthStatus, PatientCase, PatientCaseWithAnalysis, SendMessageBody, SendMessageResponse, TranscribeAudioBody, TranscriptionResult, UpdateCaseBody } from "./api.schemas";
+import type { CaseAnalysis, ChatMessage, ChatSession, CreateCaseBody, CreateSessionBody, HealthStatus, PatientCase, PatientCaseWithAnalysis, SendMessageBody, SendMessageResponse, SendImageMessageBody, SendImageMessageResponse, TranscribeAudioBody, TranscriptionResult, UpdateCaseBody } from "./api.schemas";
 import { customFetch } from "../custom-fetch";
 import type { ErrorType, BodyType } from "../custom-fetch";
 type AwaitedInput<T> = PromiseLike<T> | T;
@@ -422,6 +422,34 @@ export declare const useTranscribeAudio: <TError = ErrorType<unknown>, TContext 
 }) => UseMutationResult<Awaited<ReturnType<typeof transcribeAudio>>, TError, {
     id: number;
     data: BodyType<TranscribeAudioBody>;
+}, TContext>;
+/**
+ * @summary Send an image message and get AI analysis
+ */
+export declare const getSendChatImageMessageUrl: (id: number) => string;
+export declare const sendChatImageMessage: (id: number, sendImageMessageBody: SendImageMessageBody, options?: RequestInit) => Promise<SendImageMessageResponse>;
+export declare const getSendChatImageMessageMutationOptions: <TError = ErrorType<unknown>, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<Awaited<ReturnType<typeof sendChatImageMessage>>, TError, {
+        id: number;
+        data: BodyType<SendImageMessageBody>;
+    }, TContext>;
+    request?: SecondParameter<typeof customFetch>;
+}) => UseMutationOptions<Awaited<ReturnType<typeof sendChatImageMessage>>, TError, {
+    id: number;
+    data: BodyType<SendImageMessageBody>;
+}, TContext>;
+export type SendChatImageMessageMutationResult = NonNullable<Awaited<ReturnType<typeof sendChatImageMessage>>>;
+export type SendChatImageMessageMutationBody = BodyType<SendImageMessageBody>;
+export type SendChatImageMessageMutationError = ErrorType<unknown>;
+export declare const useSendChatImageMessage: <TError = ErrorType<unknown>, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<Awaited<ReturnType<typeof sendChatImageMessage>>, TError, {
+        id: number;
+        data: BodyType<SendImageMessageBody>;
+    }, TContext>;
+    request?: SecondParameter<typeof customFetch>;
+}) => UseMutationResult<Awaited<ReturnType<typeof sendChatImageMessage>>, TError, {
+    id: number;
+    data: BodyType<SendImageMessageBody>;
 }, TContext>;
 export {};
 //# sourceMappingURL=api.d.ts.map

@@ -135,6 +135,16 @@ export interface ChatMessage {
 export interface SendMessageBody {
     content: string;
 }
+export interface SendImageMessageBody {
+    imageBase64: string;
+    mimeType: string;
+    content?: string;
+}
+export interface SendImageMessageResponse {
+    userMessage: ChatMessage;
+    aiMessage: ChatMessage;
+    imageDescription: string;
+}
 export interface SendMessageResponse {
     userMessage: ChatMessage;
     aiMessage: ChatMessage;
